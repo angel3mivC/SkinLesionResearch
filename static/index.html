@@ -1,0 +1,1537 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Melanoma vs. Nevus · Análisis con TCAV y Grad-CAM</title>
+<script>
+  (function() {
+    try {
+      const saved = localStorage.getItem("skin_app_theme");
+      if (saved === "light" || saved === "dark") {
+        document.documentElement.setAttribute("data-theme", saved);
+      } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+        document.documentElement.setAttribute("data-theme", "dark");
+      } else {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    } catch (_) {}
+  })();
+</script>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f3f6fa;
+    --surface: #ffffff;
+    --surface-2: #f8fafc;
+    --surface-3: #eef2f7;
+    --ink: #0f172a;
+    --ink-2: #334155;
+    --muted: #64748b;
+    --line: #e2e8f0;
+    --line-strong: #cbd5e1;
+    --mel: #be185d;
+    --mel-soft: rgba(190, 24, 93, 0.10);
+    --mel-border: rgba(190, 24, 93, 0.28);
+    --nv: #0f766e;
+    --nv-soft: rgba(15, 118, 110, 0.10);
+    --nv-border: rgba(15, 118, 110, 0.28);
+    --warn: #b45309;
+    --warn-soft: rgba(217, 119, 6, 0.12);
+    --warn-border: rgba(217, 119, 6, 0.30);
+    --accent: #2563eb;
+    --focus: #2563eb;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+    --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.04);
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --radius: 12px;
+    --radius-sm: 8px;
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0b1117;
+    --surface: #121a23;
+    --surface-2: #17212c;
+    --surface-3: #1e2a38;
+    --ink: #f1f5f9;
+    --ink-2: #cbd5e1;
+    --muted: #94a3b8;
+    --line: #233040;
+    --line-strong: #334559;
+    --mel: #f472b6;
+    --mel-soft: rgba(244, 114, 182, 0.13);
+    --mel-border: rgba(244, 114, 182, 0.32);
+    --nv: #2dd4bf;
+    --nv-soft: rgba(45, 212, 191, 0.13);
+    --nv-border: rgba(45, 212, 191, 0.32);
+    --warn: #fbbf24;
+    --warn-soft: rgba(251, 191, 36, 0.13);
+    --warn-border: rgba(251, 191, 36, 0.32);
+    --accent: #60a5fa;
+    --focus: #60a5fa;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.32), 0 1px 3px rgba(0, 0, 0, 0.25);
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { background: var(--bg); }
+  body {
+    margin: 0;
+    color: var(--ink);
+    background: var(--bg);
+    font: 14px/1.45 var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* Header compacto */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    border-bottom: 1px solid var(--line);
+  }
+  .topbar-inner {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 9px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .brand-mark {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, var(--nv-soft), var(--mel-soft));
+    border: 1px solid var(--line-strong);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    color: var(--ink);
+  }
+  .brand-text {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .brand h1 {
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    margin: 0;
+    line-height: 1.2;
+  }
+  .brand p {
+    margin: 0;
+    font-size: 0.78rem;
+    color: var(--muted);
+  }
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .model-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    color: var(--ink-2);
+    font-size: 0.73rem;
+    font-weight: 600;
+    box-shadow: var(--shadow-sm);
+  }
+  .model-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--nv);
+  }
+  .theme-switch {
+    display: inline-flex;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 2px;
+    gap: 2px;
+    box-shadow: var(--shadow-sm);
+  }
+  .theme-btn {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: 600 0.74rem var(--sans);
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .theme-btn:hover { color: var(--ink); }
+  .theme-btn[aria-pressed="true"] {
+    background: var(--ink);
+    color: var(--bg);
+  }
+
+  /* Layout principal sin scroll innecesario */
+  .wrap {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 14px 20px 24px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(300px, 375px) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 920px) {
+    .grid { grid-template-columns: 1fr; }
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-md);
+  }
+  .left-col {
+    position: sticky;
+    top: 62px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  @media (max-width: 920px) {
+    .left-col { position: static; }
+  }
+  .right-col {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  /* Visor y Drag & Drop */
+  .viewer-card {
+    padding: 12px;
+  }
+  .drop {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 210px;
+    border: 2px dashed var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    color: var(--muted);
+    cursor: pointer;
+    padding: 16px;
+    text-align: center;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+    overflow: hidden;
+  }
+  .drop:hover, .drop.over {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 6%, var(--surface-2));
+    color: var(--ink);
+  }
+  .drop.has-image {
+    border-style: solid;
+    border-color: var(--line);
+    padding: 8px;
+    min-height: 0;
+    cursor: default;
+  }
+  .drop.has-image.over {
+    border-style: dashed;
+    border-color: var(--accent);
+  }
+  .drop input[type="file"] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .drop.has-image input[type="file"] {
+    display: none;
+  }
+  .drop-prompt {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    pointer-events: none;
+  }
+  .drop-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    display: grid;
+    place-items: center;
+    color: var(--ink-2);
+    margin-bottom: 2px;
+  }
+  .drop-prompt strong {
+    color: var(--ink);
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+  .drop-prompt span {
+    font-size: 0.76rem;
+    color: var(--muted);
+  }
+
+  .stage-frame {
+    position: relative;
+    display: inline-block;
+    line-height: 0;
+    border-radius: 7px;
+    overflow: hidden;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+    max-width: 100%;
+  }
+  .stage-frame img {
+    display: block;
+    max-width: 100%;
+    max-height: 235px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+  }
+  .stage-frame canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    transition: opacity 0.16s ease;
+  }
+
+  .file-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 5px 9px;
+    border-radius: 7px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+  .file-name {
+    color: var(--ink-2);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .file-dims {
+    flex-shrink: 0;
+    font-family: var(--mono);
+    font-size: 0.71rem;
+  }
+
+  .actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .btn {
+    font: 600 0.84rem var(--sans);
+    padding: 8px 13px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition: transform 0.08s ease, opacity 0.15s ease, border-color 0.15s ease;
+  }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary {
+    flex: 1;
+    background: var(--ink);
+    color: var(--bg);
+  }
+  .btn-primary:hover:not(:disabled) { opacity: 0.9; }
+  .btn-ghost {
+    background: var(--surface-2);
+    color: var(--ink-2);
+    border-color: var(--line);
+  }
+  .btn-ghost:hover:not(:disabled) {
+    border-color: var(--line-strong);
+    color: var(--ink);
+  }
+  .btn-sm {
+    padding: 4px 8px;
+    font-size: 0.72rem;
+    border-radius: 6px;
+  }
+
+  /* Grad-CAM compacto */
+  .cam-box {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+  }
+  .cam-row1 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .switch-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .switch {
+    position: relative;
+    width: 32px;
+    height: 18px;
+    appearance: none;
+    -webkit-appearance: none;
+    background: var(--line-strong);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background-color 0.18s ease;
+    flex-shrink: 0;
+  }
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.25);
+    transition: transform 0.18s ease;
+  }
+  .switch:checked { background: var(--accent); }
+  .switch:checked::after { transform: translateX(14px); }
+
+  .cam-mini-legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.7rem;
+    color: var(--muted);
+  }
+  .cam-ramp {
+    width: 44px;
+    height: 5px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, rgba(59,130,246,0.3), #06b6d4 35%, #f59e0b 70%, #ef4444 100%);
+  }
+  .cam-row2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+    font-size: 0.74rem;
+    color: var(--muted);
+  }
+  .cam-row2 input[type="range"] {
+    flex: 1;
+    accent-color: var(--accent);
+    cursor: pointer;
+    margin: 0;
+  }
+
+  /* Historial compacto en tira horizontal */
+  .history-card {
+    padding: 10px 12px;
+  }
+  .history-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 7px;
+  }
+  .history-head h2 {
+    font-size: 0.74rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    margin: 0;
+  }
+  .history-list {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+  .hist-item {
+    flex: 0 0 64px;
+    padding: 3px;
+    border-radius: 8px;
+    border: 1.5px solid var(--line);
+    background: var(--surface-2);
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 0.15s ease;
+  }
+  .hist-item:hover { border-color: var(--line-strong); }
+  .hist-item.active {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, var(--surface-2));
+  }
+  .hist-thumb {
+    width: 100%;
+    height: 44px;
+    object-fit: cover;
+    border-radius: 5px;
+    display: block;
+  }
+  .hist-badge {
+    margin-top: 3px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.66rem;
+    font-weight: 700;
+    padding: 0 2px;
+  }
+  .hist-badge.mel { color: var(--mel); }
+  .hist-badge.nv { color: var(--nv); }
+
+  /* Estados vacío / carga / error */
+  .state-card {
+    padding: 24px;
+  }
+  .state-card h2 {
+    margin: 0 0 6px;
+    font-size: 1.05rem;
+    font-weight: 700;
+  }
+  .state-card p {
+    margin: 0 0 12px;
+    color: var(--muted);
+    max-width: 60ch;
+  }
+  .feature-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .feature-pill {
+    font-size: 0.76rem;
+    color: var(--ink-2);
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    padding: 5px 10px;
+    border-radius: 999px;
+  }
+  .error-box {
+    padding: 14px 18px;
+    border-color: var(--mel-border);
+    background: var(--mel-soft);
+    color: var(--mel);
+    font-weight: 600;
+  }
+  .spinner {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.75s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+
+  /* Tarjeta 1: Veredicto compacto */
+  .verdict-card {
+    padding: 14px 18px;
+  }
+  .verdict-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .verdict-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .verdict-tag {
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 3px 8px;
+    border-radius: 999px;
+  }
+  .verdict-tag.mel { background: var(--mel-soft); color: var(--mel); border: 1px solid var(--mel-border); }
+  .verdict-tag.nv { background: var(--nv-soft); color: var(--nv); border: 1px solid var(--nv-border); }
+  .verdict-title {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+  }
+  .verdict-title.mel { color: var(--mel); }
+  .verdict-title.nv { color: var(--nv); }
+  .verdict-file {
+    font-size: 0.78rem;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 240px;
+  }
+  .conf-inline {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+  }
+  .conf-val {
+    font-size: 1.18rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .conf-lbl {
+    font-size: 0.72rem;
+    color: var(--muted);
+  }
+
+  .probbar {
+    display: flex;
+    height: 10px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--surface-3);
+    gap: 2px;
+  }
+  .probbar .nv { background: var(--nv); transition: width 0.35s ease; }
+  .probbar .mel { background: var(--mel); transition: width 0.35s ease; }
+  .problabels {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.8rem;
+    margin-top: 6px;
+  }
+  .problabels .nv { color: var(--nv); }
+  .problabels .mel { color: var(--mel); }
+  .problabels b { font-weight: 700; }
+
+  /* Tarjeta 2: Gráfica divergente TCAV compacta */
+  .concepts-card {
+    padding: 14px 18px;
+  }
+  .concepts-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .concepts-head h2 {
+    margin: 0;
+    font-size: 0.98rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .legend-inline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 0.73rem;
+    color: var(--ink-2);
+  }
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .swatch {
+    width: 10px;
+    height: 9px;
+    border-radius: 2px;
+    display: inline-block;
+  }
+  .swatch.nv { background: var(--nv); }
+  .swatch.mel { background: var(--mel); }
+  .swatch.weak {
+    background-color: var(--warn);
+    background-image: repeating-linear-gradient(135deg, transparent 0 3px, var(--surface) 3px 5px);
+    opacity: 0.85;
+  }
+
+  .axis {
+    display: grid;
+    grid-template-columns: minmax(215px, 265px) 1fr;
+    gap: 12px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    margin-bottom: 2px;
+    padding-bottom: 5px;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+  }
+  .axis-scale {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .axis-scale .l { color: var(--nv); }
+  .axis-scale .c { font-family: var(--mono); font-size: 0.7rem; }
+  .axis-scale .r { color: var(--mel); }
+
+  .concept-row {
+    display: grid;
+    grid-template-columns: minmax(215px, 265px) 1fr;
+    gap: 12px;
+    align-items: center;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .concept-row:last-child { border-bottom: 0; padding-bottom: 0; }
+
+  .concept-info {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-width: 0;
+  }
+  .concept-title-line {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+  .concept-name {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--ink);
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .info-wrap {
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+  .info-btn {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 1px solid var(--line-strong);
+    background: var(--surface-2);
+    color: var(--muted);
+    font: 700 0.64rem var(--sans);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    padding: 0;
+    transition: border-color 0.15s ease, color 0.15s ease;
+  }
+  .info-btn:hover, .info-btn[aria-expanded="true"] {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .tooltip {
+    position: absolute;
+    left: 0;
+    top: calc(100% + 6px);
+    z-index: 40;
+    width: min(265px, 70vw);
+    padding: 9px 11px;
+    border-radius: 8px;
+    background: var(--ink);
+    color: var(--bg);
+    font-size: 0.76rem;
+    line-height: 1.38;
+    font-weight: 400;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+    display: none;
+  }
+  .concept-row:nth-last-child(-n+2) .tooltip {
+    top: auto;
+    bottom: calc(100% + 6px);
+  }
+  .info-wrap.open .tooltip,
+  .info-wrap:hover .tooltip,
+  .info-btn:focus + .tooltip {
+    display: block;
+  }
+
+  .cav-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 0.69rem;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+  .cav-badge.weak {
+    background: var(--warn-soft);
+    border-color: var(--warn-border);
+    color: var(--warn);
+  }
+
+  .track {
+    position: relative;
+    height: 24px;
+    background: var(--surface-2);
+    border-radius: 5px;
+    border: 1px solid var(--line);
+  }
+  .track::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 0;
+    bottom: 0;
+    width: 1.5px;
+    background: var(--line-strong);
+    z-index: 2;
+  }
+  .track::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: linear-gradient(90deg, transparent 24.9%, var(--line) 25%, transparent 25.1%, transparent 74.9%, var(--line) 75%, transparent 75.1%);
+    opacity: 0.45;
+    pointer-events: none;
+  }
+  .bar {
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    z-index: 1;
+    transition: width 0.3s ease;
+  }
+  .bar.mel {
+    left: 50%;
+    background: var(--mel);
+    border-radius: 0 3px 3px 0;
+  }
+  .bar.nv {
+    right: 50%;
+    background: var(--nv);
+    border-radius: 3px 0 0 3px;
+  }
+  .bar.weak {
+    background-image: repeating-linear-gradient(135deg, transparent 0 4px, rgba(255, 255, 255, 0.35) 4px 6px);
+    opacity: 0.65;
+  }
+  :root[data-theme="dark"] .bar.weak {
+    background-image: repeating-linear-gradient(135deg, transparent 0 4px, rgba(11, 17, 23, 0.55) 4px 6px);
+  }
+  .val {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 3;
+    font-size: 0.72rem;
+    font-weight: 600;
+    font-family: var(--mono);
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  /* Tarjeta 3: Metodología colapsable compacta */
+  .method-card {
+    overflow: hidden;
+  }
+  .method-card summary {
+    list-style: none;
+    padding: 11px 18px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--ink-2);
+    user-select: none;
+  }
+  .method-card summary::-webkit-details-marker { display: none; }
+  .method-card summary:hover { background: var(--surface-2); }
+  .chev {
+    transition: transform 0.2s ease;
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+  .method-card[open] .chev { transform: rotate(180deg); }
+  .method-body {
+    padding: 0 18px 14px;
+    border-top: 1px solid var(--line);
+    font-size: 0.8rem;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .method-body ul {
+    margin: 10px 0;
+    padding-left: 16px;
+  }
+  .method-body li { margin-bottom: 5px; }
+  .disclaimer {
+    margin-top: 10px;
+    padding: 8px 11px;
+    border-radius: 7px;
+    background: var(--warn-soft);
+    border: 1px solid var(--warn-border);
+    color: var(--ink-2);
+    font-size: 0.77rem;
+  }
+
+  @media (max-width: 640px) {
+    .wrap { padding: 12px 12px 28px; }
+    .topbar-inner { padding: 10px 12px; }
+    .brand p, .model-pill { display: none; }
+    .axis, .concept-row { grid-template-columns: 1fr; gap: 5px; }
+    .axis > div:first-child { display: none; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="7"/>
+          <path d="M21 21l-4.35-4.35"/>
+          <circle cx="11" cy="11" r="2.5"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>Melanoma vs. Nevus</h1>
+        <p>Explicación por conceptos clínicos (TCAV) y atención espacial</p>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <span class="model-pill" title="ResNet50 SimCLR + TCAV layer3">
+        <span class="model-dot"></span>
+        Modelo B · layer3
+      </span>
+      <div class="theme-switch" role="group" aria-label="Tema visual">
+        <button type="button" class="theme-btn" id="btnLight" aria-pressed="true">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          Claro
+        </button>
+        <button type="button" class="theme-btn" id="btnDark" aria-pressed="false">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          Oscuro
+        </button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="grid">
+    <!-- Columna izquierda: visor + controles + historial -->
+    <aside class="left-col">
+      <section class="card viewer-card" aria-label="Imagen dermatoscópica">
+        <div class="drop" id="drop" role="button" tabindex="0" aria-label="Subir imagen dermatoscópica">
+          <input type="file" id="file" accept="image/*">
+          <div class="drop-prompt" id="dropPrompt">
+            <div class="drop-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+            </div>
+            <strong>Sube o arrastra una imagen</strong>
+            <span>JPG, PNG o WebP · Hasta 15 MB</span>
+          </div>
+          <div class="stage-frame" id="stageFrame" hidden>
+            <img id="previewImg" alt="Vista previa de la lesión">
+            <canvas id="heatmapCanvas"></canvas>
+          </div>
+        </div>
+
+        <div class="file-meta" id="fileMeta" hidden>
+          <span class="file-name" id="fileName"></span>
+          <span class="file-dims num" id="fileDims"></span>
+        </div>
+
+        <div class="actions">
+          <button type="button" class="btn btn-primary" id="analyze" disabled>Analizar imagen</button>
+          <button type="button" class="btn btn-ghost" id="changeBtn" hidden>Cambiar</button>
+          <button type="button" class="btn btn-ghost" id="reset" hidden>Quitar</button>
+        </div>
+
+        <div class="cam-box" id="camBox" hidden>
+          <div class="cam-row1">
+            <label class="switch-label" for="camToggle">
+              <input type="checkbox" class="switch" id="camToggle" checked>
+              <span id="camLabelText">Grad-CAM</span>
+            </label>
+            <div class="cam-mini-legend" title="Regiones que apoyan la clase predicha">
+              <span>Baja</span>
+              <div class="cam-ramp" aria-hidden="true"></div>
+              <span>Alta</span>
+            </div>
+          </div>
+          <div class="cam-row2">
+            <span>Opacidad</span>
+            <input type="range" id="camOpacity" min="0" max="100" value="65" aria-label="Opacidad del mapa de calor">
+            <span class="num" id="camOpacityVal">65%</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="card history-card" id="historyCard" hidden aria-label="Historial de la sesión">
+        <div class="history-head">
+          <h2 id="historyTitle">Historial</h2>
+          <button type="button" class="btn btn-ghost btn-sm" id="clearHistory">Limpiar</button>
+        </div>
+        <div class="history-list" id="historyList"></div>
+      </section>
+    </aside>
+
+    <!-- Columna derecha: resultados -->
+    <section class="right-col" id="resultArea" aria-live="polite" aria-label="Resultados del análisis">
+      <div class="card state-card" id="emptyState">
+        <h2>Listo para analizar una lesión</h2>
+        <p>Carga una fotografía dermatoscópica en el panel izquierdo para ver la estimación del Modelo B, los conceptos clínicos que empujan la decisión y el mapa de atención espacial.</p>
+        <div class="feature-pills">
+          <span class="feature-pill">Probabilidad Melanoma vs. Nevus</span>
+          <span class="feature-pill">7 conceptos clínicos TCAV</span>
+          <span class="feature-pill">Mapa de atención Grad-CAM</span>
+          <span class="feature-pill">Historial de sesión</span>
+        </div>
+      </div>
+
+      <div id="dynamicResult" hidden style="display:flex; flex-direction:column; gap:12px;"></div>
+
+      <details class="card method-card">
+        <summary>
+          <span>Metodología técnica (TCAV + Grad-CAM en layer3) y aviso de investigación</span>
+          <svg class="chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </summary>
+        <div class="method-body">
+          <ul>
+            <li><strong>Clasificación (Modelo B):</strong> ResNet50 preentrenada con SimCLR y ajustada para distinguir nevus (NV) y melanoma (MEL) tras redimensionar a 224×224 y normalizar con estadísticas de ImageNet.</li>
+            <li><strong>Alineación por conceptos (TCAV por imagen):</strong> Para cada concepto se calcula la derivada direccional del logit de melanoma respecto a las activaciones de <code>layer3</code> en la dirección del CAV entrenado, normalizada entre −1 y +1 por la norma del gradiente. Los CAV con precisión inferior al 70% se marcan como poco fiables.</li>
+            <li><strong>Mapa de atención (Grad-CAM):</strong> Se ponderan los mapas espaciales (14×14) de <code>layer3</code> según el gradiente medio de la clase predicha para resaltar qué regiones de la lesión contribuyen más al resultado.</li>
+          </ul>
+          <div class="disclaimer">
+            <strong>Prototipo de investigación:</strong> Esta herramienta tiene fines exclusivamente exploratorios y académicos. No constituye un dispositivo médico de diagnóstico y no sustituye la valoración de un dermatólogo.
+          </div>
+        </div>
+      </details>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+const CONCEPT_DESCRIPTIONS = {
+  pigment_network: "Patrón reticular de líneas marrones sobre fondo claro. Una red regular suele asociarse a nevus, mientras que una red atípica o engrosada sugiere melanoma.",
+  blue_whitish_veil: "Pigmentación difusa azul-grisácea cubierta por un velo blanquecino sin estructura; es uno de los signos clásicos más asociados a melanoma.",
+  vascular_structures: "Presencia y morfología de vasos sanguíneos (puntiformes, lineales irregulares o polimorfos) visibles dentro de la lesión.",
+  streaks: "Proyecciones lineales o radiales en el borde de la lesión que reflejan crecimiento periférico; su distribución asimétrica es relevante en melanoma.",
+  dots_and_globules: "Estructuras redondeadas de pigmento marrón, negro o gris. Su variación en tamaño y distribución irregular ayuda a detectar atipia.",
+  pigmentation: "Áreas difusas o manchas de hiperpigmentación que ocultan total o parcialmente las estructuras subyacentes de la lesión.",
+  regression_structures: "Zonas blanquecinas tipo cicatriz o punteado azul-grisáceo ('pimienta') que indican áreas donde el tejido tumoral ha regresado parcialmente."
+};
+
+// --- Tema claro / oscuro ---
+const btnLight = $("btnLight"), btnDark = $("btnDark");
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  btnLight.setAttribute("aria-pressed", String(theme === "light"));
+  btnDark.setAttribute("aria-pressed", String(theme === "dark"));
+  try { localStorage.setItem("skin_app_theme", theme); } catch (_) {}
+}
+applyTheme(document.documentElement.getAttribute("data-theme") || "light");
+btnLight.addEventListener("click", () => applyTheme("light"));
+btnDark.addEventListener("click", () => applyTheme("dark"));
+
+// --- Estado principal ---
+const fileInput = $("file"), drop = $("drop"), dropPrompt = $("dropPrompt");
+const stageFrame = $("stageFrame"), previewImg = $("previewImg"), heatmapCanvas = $("heatmapCanvas");
+const fileMeta = $("fileMeta"), fileNameEl = $("fileName"), fileDimsEl = $("fileDims");
+const analyzeBtn = $("analyze"), changeBtn = $("changeBtn"), resetBtn = $("reset");
+const camBox = $("camBox"), camToggle = $("camToggle"), camLabelText = $("camLabelText");
+const camOpacity = $("camOpacity"), camOpacityVal = $("camOpacityVal");
+const emptyState = $("emptyState"), dynamicResult = $("dynamicResult");
+const historyCard = $("historyCard"), historyTitle = $("historyTitle"), historyList = $("historyList"), clearHistoryBtn = $("clearHistory");
+
+let currentFile = null;
+let currentDataUrl = null;
+let currentHeatmap = null;
+let currentHeatmapTarget = null;
+let sessionHistory = [];
+let activeHistoryId = null;
+
+function formatBytes(bytes) {
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + " KB";
+  return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+}
+
+function loadImageFile(file) {
+  if (!file || !file.type.startsWith("image/")) return;
+  currentFile = file;
+  activeHistoryId = null;
+  clearHeatmap();
+
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    currentDataUrl = e.target.result;
+    showPreview(currentDataUrl, file.name, formatBytes(file.size));
+  };
+  reader.readAsDataURL(file);
+}
+
+function showPreview(src, name, sizeText) {
+  previewImg.onload = () => {
+    const dims = `${previewImg.naturalWidth}×${previewImg.naturalHeight}`;
+    fileDimsEl.textContent = sizeText ? `${dims} · ${sizeText}` : dims;
+    if (currentHeatmap) drawHeatmap();
+  };
+  previewImg.src = src;
+  previewImg.alt = "Vista previa de " + name;
+  drop.classList.add("has-image");
+  dropPrompt.hidden = true;
+  stageFrame.hidden = false;
+  fileMeta.hidden = false;
+  fileNameEl.textContent = name;
+  analyzeBtn.disabled = false;
+  changeBtn.hidden = false;
+  resetBtn.hidden = false;
+  renderHistory();
+}
+
+function resetAll() {
+  currentFile = null;
+  currentDataUrl = null;
+  activeHistoryId = null;
+  fileInput.value = "";
+  previewImg.removeAttribute("src");
+  drop.classList.remove("has-image");
+  dropPrompt.hidden = false;
+  stageFrame.hidden = true;
+  fileMeta.hidden = true;
+  analyzeBtn.disabled = true;
+  changeBtn.hidden = true;
+  resetBtn.hidden = true;
+  clearHeatmap();
+  dynamicResult.hidden = true;
+  dynamicResult.replaceChildren();
+  emptyState.hidden = false;
+  renderHistory();
+}
+
+fileInput.addEventListener("change", () => loadImageFile(fileInput.files[0]));
+changeBtn.addEventListener("click", () => fileInput.click());
+resetBtn.addEventListener("click", resetAll);
+drop.addEventListener("keydown", (e) => {
+  if ((e.key === "Enter" || e.key === " ") && !drop.classList.contains("has-image")) {
+    e.preventDefault();
+    fileInput.click();
+  }
+});
+
+["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => {
+  e.preventDefault();
+  drop.classList.add("over");
+}));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => {
+  e.preventDefault();
+  drop.classList.remove("over");
+}));
+drop.addEventListener("drop", e => loadImageFile(e.dataTransfer.files[0]));
+
+// --- Mapa de calor (Grad-CAM) ---
+function heatRGBA(v) {
+  if (v < 0.08) return [0, 0, 0, 0];
+  const t = (v - 0.08) / 0.92;
+  let r, g, b;
+  if (t < 0.35) {
+    const k = t / 0.35;
+    r = Math.round(30 + k * (6 - 30));
+    g = Math.round(136 + k * (182 - 136));
+    b = Math.round(229 + k * (212 - 229));
+  } else if (t < 0.68) {
+    const k = (t - 0.35) / 0.33;
+    r = Math.round(6 + k * (245 - 6));
+    g = Math.round(182 + k * (158 - 182));
+    b = Math.round(212 + k * (11 - 212));
+  } else {
+    const k = (t - 0.68) / 0.32;
+    r = Math.round(245 + k * (239 - 245));
+    g = Math.round(158 + k * (45 - 158));
+    b = Math.round(11 + k * (45 - 11));
+  }
+  const a = Math.round(255 * Math.min(0.92, Math.pow(t, 0.78)));
+  return [r, g, b, a];
+}
+
+function drawHeatmap() {
+  if (!currentHeatmap || !previewImg.naturalWidth) return;
+  const rows = currentHeatmap.length;
+  const cols = currentHeatmap[0].length;
+  const off = document.createElement("canvas");
+  off.width = cols;
+  off.height = rows;
+  const octx = off.getContext("2d");
+  const imgData = octx.createImageData(cols, rows);
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const [r, g, b, a] = heatRGBA(currentHeatmap[y][x]);
+      const idx = (y * cols + x) * 4;
+      imgData.data[idx] = r;
+      imgData.data[idx + 1] = g;
+      imgData.data[idx + 2] = b;
+      imgData.data[idx + 3] = a;
+    }
+  }
+  octx.putImageData(imgData, 0, 0);
+
+  heatmapCanvas.width = previewImg.naturalWidth;
+  heatmapCanvas.height = previewImg.naturalHeight;
+  const ctx = heatmapCanvas.getContext("2d");
+  ctx.clearRect(0, 0, heatmapCanvas.width, heatmapCanvas.height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(off, 0, 0, heatmapCanvas.width, heatmapCanvas.height);
+  updateHeatmapVisibility();
+}
+
+function updateHeatmapVisibility() {
+  const show = Boolean(currentHeatmap) && camToggle.checked;
+  heatmapCanvas.style.opacity = show ? (Number(camOpacity.value) / 100).toFixed(2) : "0";
+}
+
+function clearHeatmap() {
+  currentHeatmap = null;
+  currentHeatmapTarget = null;
+  camBox.hidden = true;
+  const ctx = heatmapCanvas.getContext("2d");
+  ctx.clearRect(0, 0, heatmapCanvas.width, heatmapCanvas.height);
+  heatmapCanvas.style.opacity = "0";
+}
+
+camToggle.addEventListener("change", updateHeatmapVisibility);
+camOpacity.addEventListener("input", () => {
+  camOpacityVal.textContent = camOpacity.value + "%";
+  updateHeatmapVisibility();
+});
+
+// --- Helpers DOM ---
+const pct = (p) => (p * 100).toFixed(1) + "%";
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
+
+// --- Render de resultados ---
+function renderResult(r, fileLabel) {
+  emptyState.hidden = true;
+  dynamicResult.hidden = false;
+  dynamicResult.replaceChildren();
+
+  const isMel = r.prediction === "MEL";
+  const topProb = Math.max(r.prob_mel, r.prob_nv);
+
+  // Tarjeta 1: Veredicto compacto
+  const vCard = el("section", "card verdict-card");
+  const vTop = el("div", "verdict-top");
+
+  const vLeft = el("div", "verdict-left");
+  const tag = el("span", "verdict-tag " + (isMel ? "mel" : "nv"), isMel ? "MEL" : "NV");
+  const title = el("h2", "verdict-title " + (isMel ? "mel" : "nv"), isMel ? "Predicción: Melanoma" : "Predicción: Nevus");
+  const sub = el("span", "verdict-file", fileLabel ? `· ${fileLabel}` : "");
+  vLeft.append(tag, title, sub);
+
+  const confBox = el("div", "conf-inline");
+  confBox.append(
+    el("span", "conf-val num", pct(topProb)),
+    el("span", "conf-lbl", "confianza")
+  );
+  vTop.append(vLeft, confBox);
+
+  const probbar = el("div", "probbar");
+  probbar.setAttribute("role", "img");
+  probbar.setAttribute("aria-label", `Nevus ${pct(r.prob_nv)}, Melanoma ${pct(r.prob_mel)}`);
+  const bn = el("div", "nv"); bn.style.width = (r.prob_nv * 100) + "%";
+  const bm = el("div", "mel"); bm.style.width = (r.prob_mel * 100) + "%";
+  probbar.append(bn, bm);
+
+  const problabels = el("div", "problabels num");
+  const ln = el("span", "nv"); ln.append("Nevus ", el("b", null, pct(r.prob_nv)));
+  const lm = el("span", "mel"); lm.append("Melanoma ", el("b", null, pct(r.prob_mel)));
+  problabels.append(ln, lm);
+
+  vCard.append(vTop, probbar, problabels);
+
+  // Tarjeta 2: Gráfica divergente TCAV compacta
+  const cCard = el("section", "card concepts-card");
+  const cHead = el("div", "concepts-head");
+  cHead.append(el("h2", null, "Conceptos clínicos que influyen (TCAV · layer3)"));
+
+  const legend = el("div", "legend-inline");
+  const leg1 = el("span", "legend-item"); leg1.append(el("span", "swatch nv"), "Hacia Nevus");
+  const leg2 = el("span", "legend-item"); leg2.append(el("span", "swatch mel"), "Hacia Melanoma");
+  const leg3 = el("span", "legend-item"); leg3.append(el("span", "swatch weak"), "CAV < 70%");
+  legend.append(leg1, leg2, leg3);
+  cHead.append(legend);
+
+  const maxAbs = Math.max(0.02, ...r.concepts.map(c => Math.abs(c.alignment)));
+  const scaleTag = maxAbs.toFixed(3);
+
+  const axis = el("div", "axis");
+  axis.append(el("div", null, "Concepto y precisión CAV"));
+  const axScale = el("div", "axis-scale");
+  axScale.append(
+    el("span", "l", `← −${scaleTag} (Nevus)`),
+    el("span", "c", "0"),
+    el("span", "r", `(Melanoma) +${scaleTag} →`)
+  );
+  axis.append(axScale);
+
+  const list = el("div");
+  for (const c of r.concepts) {
+    const row = el("div", "concept-row");
+    const info = el("div", "concept-info");
+
+    const titleLine = el("div", "concept-title-line");
+    titleLine.append(el("span", "concept-name", c.label));
+
+    const desc = CONCEPT_DESCRIPTIONS[c.id];
+    if (desc) {
+      const wrap = el("span", "info-wrap");
+      const infoBtn = el("button", "info-btn", "i");
+      infoBtn.type = "button";
+      infoBtn.setAttribute("aria-label", `Qué es ${c.label}`);
+      infoBtn.setAttribute("aria-expanded", "false");
+      const tip = el("div", "tooltip", desc);
+      tip.setAttribute("role", "tooltip");
+      infoBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const isOpen = wrap.classList.toggle("open");
+        infoBtn.setAttribute("aria-expanded", String(isOpen));
+      });
+      wrap.append(infoBtn, tip);
+      titleLine.append(wrap);
+    }
+
+    const accPct = Math.round(c.cav_accuracy * 100);
+    const badge = el("span", "cav-badge num" + (c.reliable ? "" : " weak"),
+      c.reliable ? `${accPct}%` : `${accPct}% ⚠`
+    );
+    badge.title = c.reliable
+      ? `Precisión del CAV: ${accPct}% (fiable)`
+      : `Precisión del CAV: ${accPct}% (poco fiable, menor a 70%)`;
+
+    info.append(titleLine, badge);
+
+    const track = el("div", "track");
+    const mel = c.alignment >= 0;
+    const wPct = Math.min(37, (Math.abs(c.alignment) / maxAbs) * 37);
+    const b = el("div", "bar " + (mel ? "mel" : "nv") + (c.reliable ? "" : " weak"));
+    b.style.width = wPct + "%";
+
+    const valText = (c.alignment >= 0 ? "+" : "−") + Math.abs(c.alignment).toFixed(3);
+    const val = el("span", "val", valText);
+    if (mel) {
+      val.style.left = `calc(50% + ${wPct}% + 6px)`;
+    } else {
+      val.style.right = `calc(50% + ${wPct}% + 6px)`;
+    }
+
+    track.append(b, val);
+    row.setAttribute("aria-label", `${c.label}: empuja hacia ${mel ? "melanoma" : "nevus"}, alineación ${valText}`);
+    row.append(info, track);
+    list.append(row);
+  }
+
+  cCard.append(cHead, axis, list);
+  dynamicResult.append(vCard, cCard);
+
+  // Actualizar mapa de calor
+  if (r.heatmap && r.heatmap.length) {
+    currentHeatmap = r.heatmap;
+    currentHeatmapTarget = r.heatmap_target || r.prediction;
+    camBox.hidden = false;
+    camLabelText.textContent = `Grad-CAM (${currentHeatmapTarget})`;
+    drawHeatmap();
+  } else {
+    clearHeatmap();
+  }
+}
+
+document.addEventListener("click", () => {
+  document.querySelectorAll(".info-wrap.open").forEach(w => {
+    w.classList.remove("open");
+    w.querySelector(".info-btn")?.setAttribute("aria-expanded", "false");
+  });
+});
+
+// --- Historial de sesión ---
+function renderHistory() {
+  if (!sessionHistory.length) {
+    historyCard.hidden = true;
+    historyList.replaceChildren();
+    return;
+  }
+  historyCard.hidden = false;
+  historyTitle.textContent = `Historial (${sessionHistory.length})`;
+  historyList.replaceChildren();
+
+  for (const item of sessionHistory) {
+    const btn = el("button", "hist-item" + (item.id === activeHistoryId ? " active" : ""));
+    btn.type = "button";
+    btn.title = `${item.name} · ${item.result.prediction} (${pct(Math.max(item.result.prob_mel, item.result.prob_nv))})`;
+
+    const img = el("img", "hist-thumb");
+    img.src = item.dataUrl;
+    img.alt = item.name;
+
+    const isMel = item.result.prediction === "MEL";
+    const conf = Math.round(Math.max(item.result.prob_mel, item.result.prob_nv) * 100);
+    const badge = el("div", "hist-badge num " + (isMel ? "mel" : "nv"));
+    badge.append(el("span", null, item.result.prediction), el("span", null, conf + "%"));
+
+    btn.append(img, badge);
+    btn.addEventListener("click", () => restoreHistoryItem(item));
+    historyList.append(btn);
+  }
+}
+
+function restoreHistoryItem(item) {
+  activeHistoryId = item.id;
+  currentFile = item.file || null;
+  currentDataUrl = item.dataUrl;
+  currentHeatmap = item.result.heatmap || null;
+  currentHeatmapTarget = item.result.heatmap_target || item.result.prediction;
+  showPreview(item.dataUrl, item.name, item.sizeText);
+  analyzeBtn.disabled = !currentFile;
+  renderResult(item.result, item.name);
+  renderHistory();
+}
+
+clearHistoryBtn.addEventListener("click", () => {
+  sessionHistory = [];
+  activeHistoryId = null;
+  renderHistory();
+});
+
+// --- Envío al backend ---
+analyzeBtn.addEventListener("click", async () => {
+  if (!currentFile) return;
+  analyzeBtn.disabled = true;
+  emptyState.hidden = true;
+  dynamicResult.hidden = false;
+
+  const loadingCard = el("div", "card state-card");
+  const p = el("p");
+  p.style.display = "flex";
+  p.style.alignItems = "center";
+  p.style.gap = "10px";
+  p.style.margin = "0";
+  p.append(el("span", "spinner"), "Analizando imagen, conceptos TCAV y mapa de atención…");
+  loadingCard.append(p);
+  dynamicResult.replaceChildren(loadingCard);
+
+  try {
+    const fd = new FormData();
+    fd.append("file", currentFile);
+    const res = await fetch("/predict", { method: "POST", body: fd });
+    if (!res.ok) {
+      let msg = "Error " + res.status;
+      try { msg = (await res.json()).detail || msg; } catch (_) {}
+      throw new Error(msg);
+    }
+    const data = await res.json();
+    const id = Date.now() + "-" + Math.random().toString(36).slice(2, 7);
+    const entry = {
+      id,
+      name: currentFile.name,
+      sizeText: formatBytes(currentFile.size),
+      dataUrl: currentDataUrl,
+      file: currentFile,
+      result: data
+    };
+    sessionHistory.unshift(entry);
+    if (sessionHistory.length > 12) sessionHistory.pop();
+    activeHistoryId = id;
+
+    renderResult(data, currentFile.name);
+    renderHistory();
+  } catch (e) {
+    const errCard = el("div", "card error-box", "No se pudo analizar la imagen: " + e.message);
+    dynamicResult.replaceChildren(errCard);
+  } finally {
+    analyzeBtn.disabled = !currentFile;
+  }
+});
+</script>
+</body>
+</html>
