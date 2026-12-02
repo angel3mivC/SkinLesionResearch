@@ -316,11 +316,12 @@
     overflow: hidden;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
     max-width: 100%;
+    user-select: none;
   }
   .stage-frame img {
     display: block;
     max-width: 100%;
-    max-height: 235px;
+    max-height: 225px;
     width: auto;
     height: auto;
     object-fit: contain;
@@ -333,6 +334,183 @@
     pointer-events: none;
     transition: opacity 0.16s ease;
   }
+
+  /* Controles y vista comparativa Antes / Después */
+  .view-tabs {
+    display: flex;
+    gap: 4px;
+    padding: 3px;
+    margin-bottom: 8px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+  }
+  .view-tab {
+    flex: 1;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: 600 0.72rem var(--sans);
+    padding: 5px 6px;
+    border-radius: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .view-tab:hover { color: var(--ink); }
+  .view-tab[aria-pressed="true"] {
+    background: var(--ink);
+    color: var(--bg);
+  }
+
+  .compare-after-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    clip-path: inset(0 0 0 var(--split, 50%));
+  }
+  .compare-after-layer img {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    object-fit: contain;
+    display: block;
+  }
+  .split-line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: var(--split, 50%);
+    width: 2px;
+    background: #fff;
+    box-shadow: 0 0 6px rgba(0, 0, 0, 0.65);
+    transform: translateX(-1px);
+    pointer-events: none;
+    z-index: 4;
+  }
+  .split-knob {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: #fff;
+    color: #0f172a;
+    border: 2px solid #0f172a;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .split-range {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: ew-resize;
+    z-index: 6;
+  }
+  .stage-badge {
+    position: absolute;
+    top: 7px;
+    z-index: 5;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font: 700 0.65rem var(--sans);
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    background: rgba(15, 23, 42, 0.72);
+    color: #f8fafc;
+    backdrop-filter: blur(4px);
+    pointer-events: none;
+  }
+  .stage-badge.left { left: 7px; }
+  .stage-badge.right { right: 7px; }
+
+  .side-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    width: 100%;
+  }
+  .side-panel {
+    position: relative;
+    border-radius: 7px;
+    overflow: hidden;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    line-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px;
+  }
+  .side-frame {
+    position: relative;
+    display: inline-block;
+    line-height: 0;
+    max-width: 100%;
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .side-frame img {
+    display: block;
+    max-width: 100%;
+    max-height: 180px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+  }
+  .side-frame canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    transition: opacity 0.16s ease;
+  }
+
+  .prep-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 6px 9px;
+    border-radius: 7px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+  }
+  .prep-row .switch-label {
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+  .prep-hint {
+    font-size: 0.69rem;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .proc-summary {
+    margin-top: 7px;
+    padding: 5px 9px;
+    border-radius: 7px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    font-size: 0.73rem;
+    color: var(--ink-2);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .proc-summary span.muted { color: var(--muted); }
 
   .file-meta {
     display: flex;
@@ -991,6 +1169,13 @@
     <!-- Columna izquierda: visor + controles + historial -->
     <aside class="left-col">
       <section class="card viewer-card" aria-label="Imagen dermatoscópica">
+        <div class="view-tabs" id="viewTabs" hidden role="group" aria-label="Modo de comparativa">
+          <button type="button" class="view-tab" data-mode="split" aria-pressed="true">Cortina</button>
+          <button type="button" class="view-tab" data-mode="side" aria-pressed="false">Lado a lado</button>
+          <button type="button" class="view-tab" data-mode="after" aria-pressed="false">Después</button>
+          <button type="button" class="view-tab" data-mode="before" aria-pressed="false">Antes</button>
+        </div>
+
         <div class="drop" id="drop" role="button" tabindex="0" aria-label="Subir imagen dermatoscópica">
           <input type="file" id="file" accept="image/*">
           <div class="drop-prompt" id="dropPrompt">
@@ -1004,15 +1189,48 @@
             <strong>Sube o arrastra una imagen</strong>
             <span>JPG, PNG o WebP · Hasta 15 MB</span>
           </div>
+
           <div class="stage-frame" id="stageFrame" hidden>
-            <img id="previewImg" alt="Vista previa de la lesión">
-            <canvas id="heatmapCanvas"></canvas>
+            <img id="previewImg" alt="Vista previa original de la lesión">
+            <div class="compare-after-layer" id="compareAfterLayer" hidden>
+              <img id="afterOverlayImg" alt="Imagen procesada con Shades of Gray y DullRazor">
+              <canvas id="heatmapCanvas"></canvas>
+            </div>
+            <canvas id="singleHeatmapCanvas" hidden></canvas>
+            <span class="stage-badge left" id="badgeBefore" hidden>Antes</span>
+            <span class="stage-badge right" id="badgeAfter" hidden>Después</span>
+            <div class="split-line" id="splitLine" hidden><div class="split-knob" aria-hidden="true">⇄</div></div>
+            <input type="range" class="split-range" id="splitRange" min="0" max="100" value="50" hidden aria-label="Deslizador comparativo antes y después">
+          </div>
+
+          <div class="side-grid" id="sideGrid" hidden>
+            <div class="side-panel">
+              <div class="side-frame">
+                <img id="sideBeforeImg" alt="Imagen original antes del procesado">
+              </div>
+              <span class="stage-badge left">Antes</span>
+            </div>
+            <div class="side-panel">
+              <div class="side-frame">
+                <img id="sideAfterImg" alt="Imagen procesada después de Shades of Gray y DullRazor">
+                <canvas id="sideHeatmapCanvas"></canvas>
+              </div>
+              <span class="stage-badge right">Después</span>
+            </div>
           </div>
         </div>
 
         <div class="file-meta" id="fileMeta" hidden>
           <span class="file-name" id="fileName"></span>
           <span class="file-dims num" id="fileDims"></span>
+        </div>
+
+        <div class="prep-row" id="prepRow" hidden>
+          <label class="switch-label" for="prepToggle">
+            <input type="checkbox" class="switch" id="prepToggle" checked>
+            <span>Preprocesado notebook</span>
+          </label>
+          <span class="prep-hint" title="Shades of Gray (p=6) + DullRazor (kernel 9×9, umbral 12)">Shades of Gray + DullRazor</span>
         </div>
 
         <div class="actions">
@@ -1072,6 +1290,7 @@
         </summary>
         <div class="method-body">
           <ul>
+            <li><strong>Preprocesado del notebook (<code>image_processing.py</code>):</strong> Antes de enviarla al modelo, la imagen pasa por <em>Shades of Gray</em> (<code>p=6</code>) para normalizar la iluminación y por <em>DullRazor</em> (Black-Hat <code>9×9</code>, umbral <code>12</code>, inpainting Telea) para atenuar el vello superficial.</li>
             <li><strong>Clasificación (Modelo B):</strong> ResNet50 preentrenada con SimCLR y ajustada para distinguir nevus (NV) y melanoma (MEL) tras redimensionar a 224×224 y normalizar con estadísticas de ImageNet.</li>
             <li><strong>Alineación por conceptos (TCAV por imagen):</strong> Para cada concepto se calcula la derivada direccional del logit de melanoma respecto a las activaciones de <code>layer3</code> en la dirección del CAV entrenado, normalizada entre −1 y +1 por la norma del gradiente. Los CAV con precisión inferior al 70% se marcan como poco fiables.</li>
             <li><strong>Mapa de atención (Grad-CAM):</strong> Se ponderan los mapas espaciales (14×14) de <code>layer3</code> según el gradiente medio de la clase predicha para resaltar qué regiones de la lesión contribuyen más al resultado.</li>
@@ -1112,8 +1331,15 @@ btnDark.addEventListener("click", () => applyTheme("dark"));
 
 // --- Estado principal ---
 const fileInput = $("file"), drop = $("drop"), dropPrompt = $("dropPrompt");
-const stageFrame = $("stageFrame"), previewImg = $("previewImg"), heatmapCanvas = $("heatmapCanvas");
+const viewTabs = $("viewTabs"), viewTabBtns = Array.from(document.querySelectorAll(".view-tab"));
+const stageFrame = $("stageFrame"), previewImg = $("previewImg");
+const compareAfterLayer = $("compareAfterLayer"), afterOverlayImg = $("afterOverlayImg"), heatmapCanvas = $("heatmapCanvas");
+const singleHeatmapCanvas = $("singleHeatmapCanvas");
+const badgeBefore = $("badgeBefore"), badgeAfter = $("badgeAfter");
+const splitLine = $("splitLine"), splitRange = $("splitRange");
+const sideGrid = $("sideGrid"), sideBeforeImg = $("sideBeforeImg"), sideAfterImg = $("sideAfterImg"), sideHeatmapCanvas = $("sideHeatmapCanvas");
 const fileMeta = $("fileMeta"), fileNameEl = $("fileName"), fileDimsEl = $("fileDims");
+const prepRow = $("prepRow"), prepToggle = $("prepToggle");
 const analyzeBtn = $("analyze"), changeBtn = $("changeBtn"), resetBtn = $("reset");
 const camBox = $("camBox"), camToggle = $("camToggle"), camLabelText = $("camLabelText");
 const camOpacity = $("camOpacity"), camOpacityVal = $("camOpacityVal");
@@ -1122,8 +1348,10 @@ const historyCard = $("historyCard"), historyTitle = $("historyTitle"), historyL
 
 let currentFile = null;
 let currentDataUrl = null;
+let currentProcessedUrl = null;
 let currentHeatmap = null;
 let currentHeatmapTarget = null;
+let currentViewMode = "split";
 let sessionHistory = [];
 let activeHistoryId = null;
 
@@ -1133,9 +1361,79 @@ function formatBytes(bytes) {
   return (bytes / (1024 * 1024)).toFixed(2) + " MB";
 }
 
+function setSplitPercent(val) {
+  const pctStr = Math.max(0, Math.min(100, Number(val))) + "%";
+  stageFrame.style.setProperty("--split", pctStr);
+  splitRange.value = String(val);
+}
+setSplitPercent(50);
+splitRange.addEventListener("input", () => setSplitPercent(splitRange.value));
+
+function applyViewMode(mode) {
+  const hasProcessed = Boolean(currentProcessedUrl);
+  currentViewMode = hasProcessed ? mode : "before";
+
+  for (const btn of viewTabBtns) {
+    btn.setAttribute("aria-pressed", String(btn.dataset.mode === currentViewMode));
+  }
+  viewTabs.hidden = !hasProcessed;
+
+  if (!currentDataUrl) {
+    stageFrame.hidden = true;
+    sideGrid.hidden = true;
+    return;
+  }
+
+  if (currentViewMode === "side" && hasProcessed) {
+    stageFrame.hidden = true;
+    sideGrid.hidden = false;
+    sideBeforeImg.src = currentDataUrl;
+    sideAfterImg.src = currentProcessedUrl;
+    if (currentHeatmap) drawHeatmap();
+    return;
+  }
+
+  sideGrid.hidden = true;
+  stageFrame.hidden = false;
+
+  if (currentViewMode === "split" && hasProcessed) {
+    previewImg.src = currentDataUrl;
+    afterOverlayImg.src = currentProcessedUrl;
+    compareAfterLayer.hidden = false;
+    singleHeatmapCanvas.hidden = true;
+    badgeBefore.hidden = false;
+    badgeAfter.hidden = false;
+    splitLine.hidden = false;
+    splitRange.hidden = false;
+  } else if (currentViewMode === "after" && hasProcessed) {
+    previewImg.src = currentProcessedUrl;
+    compareAfterLayer.hidden = true;
+    singleHeatmapCanvas.hidden = false;
+    badgeBefore.hidden = true;
+    badgeAfter.hidden = false;
+    splitLine.hidden = true;
+    splitRange.hidden = true;
+  } else {
+    // "before" o sin procesado aplicado
+    previewImg.src = currentDataUrl;
+    compareAfterLayer.hidden = true;
+    singleHeatmapCanvas.hidden = hasProcessed;
+    badgeBefore.hidden = !hasProcessed;
+    badgeAfter.hidden = true;
+    splitLine.hidden = true;
+    splitRange.hidden = true;
+  }
+  updateHeatmapVisibility();
+}
+
+viewTabBtns.forEach(btn => {
+  btn.addEventListener("click", () => applyViewMode(btn.dataset.mode));
+});
+
 function loadImageFile(file) {
   if (!file || !file.type.startsWith("image/")) return;
   currentFile = file;
+  currentProcessedUrl = null;
   activeHistoryId = null;
   clearHeatmap();
 
@@ -1153,29 +1451,36 @@ function showPreview(src, name, sizeText) {
     fileDimsEl.textContent = sizeText ? `${dims} · ${sizeText}` : dims;
     if (currentHeatmap) drawHeatmap();
   };
-  previewImg.src = src;
   previewImg.alt = "Vista previa de " + name;
   drop.classList.add("has-image");
   dropPrompt.hidden = true;
-  stageFrame.hidden = false;
   fileMeta.hidden = false;
+  prepRow.hidden = false;
   fileNameEl.textContent = name;
   analyzeBtn.disabled = false;
   changeBtn.hidden = false;
   resetBtn.hidden = false;
+  applyViewMode(currentProcessedUrl ? currentViewMode : "before");
   renderHistory();
 }
 
 function resetAll() {
   currentFile = null;
   currentDataUrl = null;
+  currentProcessedUrl = null;
   activeHistoryId = null;
   fileInput.value = "";
   previewImg.removeAttribute("src");
+  afterOverlayImg.removeAttribute("src");
+  sideBeforeImg.removeAttribute("src");
+  sideAfterImg.removeAttribute("src");
   drop.classList.remove("has-image");
   dropPrompt.hidden = false;
   stageFrame.hidden = true;
+  sideGrid.hidden = true;
+  viewTabs.hidden = true;
   fileMeta.hidden = true;
+  prepRow.hidden = true;
   analyzeBtn.disabled = true;
   changeBtn.hidden = true;
   resetBtn.hidden = true;
@@ -1231,8 +1536,21 @@ function heatRGBA(v) {
   return [r, g, b, a];
 }
 
+function paintCanvasFromOffscreen(canvas, w, h, off) {
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, w, h);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(off, 0, 0, w, h);
+}
+
 function drawHeatmap() {
-  if (!currentHeatmap || !previewImg.naturalWidth) return;
+  const w = previewImg.naturalWidth || sideAfterImg.naturalWidth;
+  const h = previewImg.naturalHeight || sideAfterImg.naturalHeight;
+  if (!currentHeatmap || !w || !h) return;
+
   const rows = currentHeatmap.length;
   const cols = currentHeatmap[0].length;
   const off = document.createElement("canvas");
@@ -1252,28 +1570,28 @@ function drawHeatmap() {
   }
   octx.putImageData(imgData, 0, 0);
 
-  heatmapCanvas.width = previewImg.naturalWidth;
-  heatmapCanvas.height = previewImg.naturalHeight;
-  const ctx = heatmapCanvas.getContext("2d");
-  ctx.clearRect(0, 0, heatmapCanvas.width, heatmapCanvas.height);
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(off, 0, 0, heatmapCanvas.width, heatmapCanvas.height);
+  [heatmapCanvas, singleHeatmapCanvas, sideHeatmapCanvas].forEach(c => {
+    paintCanvasFromOffscreen(c, w, h, off);
+  });
   updateHeatmapVisibility();
 }
 
 function updateHeatmapVisibility() {
   const show = Boolean(currentHeatmap) && camToggle.checked;
-  heatmapCanvas.style.opacity = show ? (Number(camOpacity.value) / 100).toFixed(2) : "0";
+  const op = show ? (Number(camOpacity.value) / 100).toFixed(2) : "0";
+  heatmapCanvas.style.opacity = op;
+  singleHeatmapCanvas.style.opacity = op;
+  sideHeatmapCanvas.style.opacity = op;
 }
 
 function clearHeatmap() {
   currentHeatmap = null;
   currentHeatmapTarget = null;
   camBox.hidden = true;
-  const ctx = heatmapCanvas.getContext("2d");
-  ctx.clearRect(0, 0, heatmapCanvas.width, heatmapCanvas.height);
-  heatmapCanvas.style.opacity = "0";
+  [heatmapCanvas, singleHeatmapCanvas, sideHeatmapCanvas].forEach(c => {
+    c.getContext("2d").clearRect(0, 0, c.width, c.height);
+    c.style.opacity = "0";
+  });
 }
 
 camToggle.addEventListener("change", updateHeatmapVisibility);
@@ -1329,7 +1647,21 @@ function renderResult(r, fileLabel) {
   const lm = el("span", "mel"); lm.append("Melanoma ", el("b", null, pct(r.prob_mel)));
   problabels.append(ln, lm);
 
-  vCard.append(vTop, probbar, problabels);
+  const proc = r.preprocessing;
+  const procLine = el("div", "proc-summary num");
+  if (proc && proc.applied) {
+    procLine.append(
+      el("span", null, `Preprocesado notebook: Shades of Gray (p=${proc.shades_of_gray_p}) + DullRazor (${proc.dull_razor_kernel}×${proc.dull_razor_kernel}, u=${proc.dull_razor_threshold})`),
+      el("span", "muted", `Vello detectado: ${proc.hair_removed_pct.toFixed(2)}% · entrada 224×224`)
+    );
+  } else {
+    procLine.append(
+      el("span", null, "Preprocesado: imagen directa sin Shades of Gray / DullRazor"),
+      el("span", "muted", "entrada 224×224")
+    );
+  }
+
+  vCard.append(vTop, probbar, problabels, procLine);
 
   // Tarjeta 2: Gráfica divergente TCAV compacta
   const cCard = el("section", "card concepts-card");
@@ -1415,6 +1747,15 @@ function renderResult(r, fileLabel) {
   cCard.append(cHead, axis, list);
   dynamicResult.append(vCard, cCard);
 
+  // Actualizar comparativa Antes/Después
+  currentProcessedUrl = r.processed_image || null;
+  if (currentProcessedUrl) {
+    setSplitPercent(50);
+    applyViewMode(currentViewMode === "before" ? "split" : currentViewMode);
+  } else {
+    applyViewMode("before");
+  }
+
   // Actualizar mapa de calor
   if (r.heatmap && r.heatmap.length) {
     currentHeatmap = r.heatmap;
@@ -1469,8 +1810,10 @@ function restoreHistoryItem(item) {
   activeHistoryId = item.id;
   currentFile = item.file || null;
   currentDataUrl = item.dataUrl;
+  currentProcessedUrl = item.result.processed_image || null;
   currentHeatmap = item.result.heatmap || null;
   currentHeatmapTarget = item.result.heatmap_target || item.result.prediction;
+  prepToggle.checked = Boolean(item.result.preprocessing?.applied ?? true);
   showPreview(item.dataUrl, item.name, item.sizeText);
   analyzeBtn.disabled = !currentFile;
   renderResult(item.result, item.name);
@@ -1496,13 +1839,14 @@ analyzeBtn.addEventListener("click", async () => {
   p.style.alignItems = "center";
   p.style.gap = "10px";
   p.style.margin = "0";
-  p.append(el("span", "spinner"), "Analizando imagen, conceptos TCAV y mapa de atención…");
+  p.append(el("span", "spinner"), "Procesando imagen (Shades of Gray + DullRazor), conceptos TCAV y Grad-CAM…");
   loadingCard.append(p);
   dynamicResult.replaceChildren(loadingCard);
 
   try {
     const fd = new FormData();
     fd.append("file", currentFile);
+    fd.append("apply_processing", String(prepToggle.checked));
     const res = await fetch("/predict", { method: "POST", body: fd });
     if (!res.ok) {
       let msg = "Error " + res.status;

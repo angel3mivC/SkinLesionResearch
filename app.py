@@ -3,6 +3,7 @@ Modelo B (SimCLR + fine-tuning, MEL vs NV) con explicaciones TCAV por imagen.
 
 Ejecutar:  python -m uvicorn app:app --host 127.0.0.1 --port 8000
 """
+import base64
 import io
 import pickle
 import threading
@@ -11,11 +12,13 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.nn as nn
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from PIL import Image, UnidentifiedImageError
 from torchvision import transforms
 from torchvision.models import resnet50
+
+from image_processing import preprocess_pil_image
 
 BASE = Path(__file__).parent
 MODEL_PATH = BASE / "models" / "model_b_simclr_finetuned_full.pth"
@@ -110,20 +113,51 @@ def index():
 
 @app.get("/health")
 def health():
-    return {"ok": True, "device": str(DEVICE), "concepts": list(cavs)}
+    return {
+        "ok": True,
+        "device": str(DEVICE),
+        "concepts": list(cavs),
+        "preprocessing": ["shades_of_gray", "dull_razor", "resize_224", "imagenet_norm"],
+    }
+
+
+def _encode_data_url(img: Image.Image, max_side: int = 900) -> str:
+    """Codifica una imagen PIL a Data URL JPEG para mostrar la comparativa en el navegador."""
+    out = img.copy()
+    if max(out.size) > max_side:
+        out.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    out.save(buf, format="JPEG", quality=92)
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    return f"data:image/jpeg;base64,{b64}"
 
 
 @app.post("/predict")
-async def predict(file: UploadFile = File(...)):
+async def predict(file: UploadFile = File(...), apply_processing: bool = Form(True)):
     data = await file.read()
     if len(data) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "La imagen pesa más de 15 MB.")
     try:
-        img = Image.open(io.BytesIO(data)).convert("RGB")
+        raw_img = Image.open(io.BytesIO(data)).convert("RGB")
     except (UnidentifiedImageError, OSError):
         raise HTTPException(400, "No se pudo leer la imagen. Usa JPG o PNG.")
 
-    x = preprocess(img).unsqueeze(0).to(DEVICE)
+    if apply_processing:
+        model_img, proc_meta = preprocess_pil_image(raw_img)
+        proc_meta["applied"] = True
+        processed_data_url = _encode_data_url(model_img)
+    else:
+        model_img = raw_img
+        proc_meta = {
+            "applied": False,
+            "shades_of_gray_p": None,
+            "dull_razor_kernel": None,
+            "dull_razor_threshold": None,
+            "hair_removed_pct": 0.0,
+        }
+        processed_data_url = None
+
+    x = preprocess(model_img).unsqueeze(0).to(DEVICE)
 
     with _lock, torch.enable_grad():
         logits = model(x)
@@ -166,4 +200,6 @@ async def predict(file: UploadFile = File(...)):
         "concepts": concepts,
         "heatmap": np.round(cam, 4).tolist(),
         "heatmap_target": "MEL" if pred_idx == MEL_INDEX else "NV",
+        "processed_image": processed_data_url,
+        "preprocessing": proc_meta,
     }
